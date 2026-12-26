@@ -1,5 +1,7 @@
 package com.example;
 
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -23,7 +25,7 @@ public class AdminGunItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
 
-		if (!level.isClientSide) {
+		if (level instanceof ServerLevel server) {
 			Vec3 start = player.getEyePosition();
 			Vec3 end = player.pick(100, 1.0F, false).getLocation();
 			AABB box = new AABB(start, end).inflate(1.0);
@@ -31,9 +33,14 @@ public class AdminGunItem extends Item {
 			EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, start, end, box,
 					e -> e instanceof LivingEntity && e.isAlive(), start.distanceToSqr(end));
 
+			Vec3 boom = end;
 			if (hit != null) {
+				boom = hit.getEntity().getBoundingBox().getCenter();
 				hit.getEntity().kill();
 			}
+
+			server.sendParticles(ParticleTypes.EXPLOSION, boom.x, boom.y, boom.z, 3, 0.5, 0.5, 0.5, 0);
+			server.sendParticles(ParticleTypes.POOF, boom.x, boom.y, boom.z, 40, 0.5, 0.5, 0.5, 0.15);
 
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.5F, 2.0F);
