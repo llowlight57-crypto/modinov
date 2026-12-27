@@ -1,4 +1,6 @@
-package import com.example.AdminGunItem;
+package com.example.client.mixin;
+
+import com.example.AdminGunItem;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
