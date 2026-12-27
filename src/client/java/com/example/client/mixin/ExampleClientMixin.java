@@ -1,15 +1,20 @@
-package com.example.client.mixin;
-
-import net.minecraft.client.Minecraft;
+package import com.example.AdminGunItem;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.world.InteractionHand;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(Minecraft.class)
+@Mixin(PlayerRenderer.class)
 public class ExampleClientMixin {
-	@Inject(at = @At("HEAD"), method = "run")
-	private void init(CallbackInfo info) {
-		// This code is injected into the start of Minecraft.run()V
+	@Inject(method = "getArmPose", at = @At("HEAD"), cancellable = true)
+	private static void modid$gunPose(AbstractClientPlayer player, InteractionHand hand,
+			CallbackInfoReturnable<HumanoidModel.ArmPose> cir) {
+		if (player.getItemInHand(hand).getItem() instanceof AdminGunItem) {
+			cir.setReturnValue(HumanoidModel.ArmPose.CROSSBOW_HOLD);
+		}
 	}
 }
