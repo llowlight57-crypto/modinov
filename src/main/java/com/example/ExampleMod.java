@@ -17,13 +17,18 @@ public class ExampleMod implements ModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	public static final Item ADMIN_GUN = new AdminGunItem(new Item.Properties().stacksTo(1));
+	public static final Item GRAVITY_GUN = new GravityGunItem(new Item.Properties().stacksTo(1));
 
 	@Override
 	public void onInitialize() {
 		Registry.register(BuiltInRegistries.ITEM, id("admin_gun"), ADMIN_GUN);
+		Registry.register(BuiltInRegistries.ITEM, id("gravity_gun"), GRAVITY_GUN);
 
 		ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.COMBAT)
-				.register(entries -> entries.accept(ADMIN_GUN));
+				.register(entries -> {
+					entries.accept(ADMIN_GUN);
+					entries.accept(GRAVITY_GUN);
+				});
 	}
 
 	public static ResourceLocation id(String path) {
