@@ -35,6 +35,10 @@ public class GravityGunItem extends Item {
 				if (!player.isShiftKeyDown()) {
 					held.setDeltaMovement(player.getLookAngle().scale(2.5));
 					held.hurtMarked = true;
+					server.sendParticles(new net.minecraft.core.particles.DustParticleOptions(
+		new org.joml.Vector3f(1.0F, 0.55F, 0.05F), 1.2F),
+		held.getX(), held.getY() + held.getBbHeight() / 2, held.getZ(), 6,
+		held.getBbWidth() / 2, held.getBbHeight() / 2, held.getBbWidth() / 2, 0);
 				}
 			} else {
 				grab(server, player, stack);
