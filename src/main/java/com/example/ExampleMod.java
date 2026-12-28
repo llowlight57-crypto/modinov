@@ -18,16 +18,19 @@ public class ExampleMod implements ModInitializer {
 
 	public static final Item ADMIN_GUN = new AdminGunItem(new Item.Properties().stacksTo(1));
 	public static final Item GRAVITY_GUN = new GravityGunItem(new Item.Properties().stacksTo(1));
+	public static final Item CURSED_FINGER = new CursedFingerItem(new Item.Properties().stacksTo(1));
 
 	@Override
 	public void onInitialize() {
 		Registry.register(BuiltInRegistries.ITEM, id("admin_gun"), ADMIN_GUN);
 		Registry.register(BuiltInRegistries.ITEM, id("gravity_gun"), GRAVITY_GUN);
+		Registry.register(BuiltInRegistries.ITEM, id("cursed_finger"), CURSED_FINGER);
 
 		ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.COMBAT)
 				.register(entries -> {
 					entries.accept(ADMIN_GUN);
 					entries.accept(GRAVITY_GUN);
+					entries.accept(CURSED_FINGER);
 				});
 	}
 
