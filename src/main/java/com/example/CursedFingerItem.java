@@ -64,6 +64,17 @@ public class CursedFingerItem extends Item {
 			boolean cross = player.isShiftKeyDown();
 			cut.lines = cross ? new Vec3[] { first, right.subtract(up).normalize() } : new Vec3[] { first };
 			cuts.put(player.getUUID(), cut);
+			var data = net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create();
+data.writeDouble(cut.eye.x).writeDouble(cut.eye.y).writeDouble(cut.eye.z);
+data.writeDouble(cut.look.x).writeDouble(cut.look.y).writeDouble(cut.look.z);
+data.writeInt(cut.lines.length);
+for (Vec3 l : cut.lines) {
+	data.writeDouble(l.x).writeDouble(l.y).writeDouble(l.z);
+}
+for (var p : ((ServerLevel) level).players()) {
+	net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, ExampleMod.id("slash"),
+			net.fabricmc.fabric.api.networking.v1.PacketByteBufs.copy(data));
+}
 
 			player.getCooldowns().addCooldown(this, cross ? 160 : 40);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -96,7 +107,6 @@ public class CursedFingerItem extends Item {
 				hurt(server, player, cut, line);
 				for (double s = -6; s <= 6; s += 3) {
 					Vec3 p = cut.eye.add(cut.look.scale(8)).add(line.scale(s));
-					server.sendParticles(ParticleTypes.SWEEP_ATTACK, p.x, p.y, p.z, 1, 0, 0, 0, 0);
 				}
 			}
 			if (t < 20) {
