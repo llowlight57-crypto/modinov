@@ -60,7 +60,7 @@ public class CursedFingerItem extends Item {
 				for (Vec3 d : dirs) {
 					points.add(eye.add(d.scale(8)));
 				}
-				start(player, List.of(points), 100, false);
+				start(player, List.of(points), 100);
 			});
 		});
 	}
@@ -75,8 +75,8 @@ public class CursedFingerItem extends Item {
 			right = right.lengthSqr() < 0.001 ? new Vec3(1, 0, 0) : right.normalize();
 			Vec3 up = right.cross(look);
 			Vec3 center = player.getEyePosition().add(look.scale(4));
-			Vec3 a = right.add(up).normalize().scale(3.5);
-			Vec3 b = right.subtract(up).normalize().scale(3.5);
+			Vec3 a = right.add(up).normalize().scale(7);
+			Vec3 b = right.subtract(up).normalize().scale(7);
 			boolean cross = player.isShiftKeyDown();
 
 			List<List<Vec3>> strokes = new ArrayList<>();
@@ -84,20 +84,19 @@ public class CursedFingerItem extends Item {
 			if (cross) {
 				strokes.add(List.of(center.subtract(b), center, center.add(b)));
 			}
-			start(serverPlayer, strokes, cross ? 160 : 40, true);
+			start(serverPlayer, strokes, cross ? 160 : 40);
 		}
 
 		return InteractionResultHolder.consume(stack);
 	}
 
-	private void start(ServerPlayer player, List<List<Vec3>> strokes, int cooldown, boolean centerOut) {
+	private void start(ServerPlayer player, List<List<Vec3>> strokes, int cooldown) {
 		ServerLevel level = player.serverLevel();
 		Cut cut = new Cut();
 		cut.eye = player.getEyePosition();
 
 		var data = PacketByteBufs.create();
 		data.writeInt(strokes.size());
-		data.writeBoolean(centerOut);
 		for (List<Vec3> points : strokes) {
 			data.writeInt(points.size());
 			for (Vec3 p : points) {
@@ -187,4 +186,3 @@ public class CursedFingerItem extends Item {
 		}
 	}
 }
- 
