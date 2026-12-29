@@ -43,13 +43,13 @@ public class ExampleModClient implements ClientModInitializer {
 
 	private static void render(WorldRenderContext context) {
 		long now = System.currentTimeMillis();
-		SLASHES.removeIf(s -> now - s.start() > 1500);
+		SLASHES.removeIf(s -> now - s.start() > 2300);
 		if (SLASHES.isEmpty()) {
 			return;
 		}
 
 		Vec3 cam = context.camera().getPosition();
-		Matrix4f matrix = context.matrixStack().last().pose();
+		Matrix4f m = context.matrixStack().last().pose();
 
 		RenderSystem.setShader(GameRenderer::getPositionColorShader);
 		RenderSystem.enableBlend();
@@ -59,17 +59,28 @@ public class ExampleModClient implements ClientModInitializer {
 
 		for (Slash s : SLASHES) {
 			float age = (now - s.start()) / 1000.0F;
-			double half = 14 * Math.min(1.0, 0.15 + age / 0.5);
-			double power = age < 0.5F ? 0.55 : 1.6 - (age - 0.5F) * 1.4;
-			float alpha = age < 1.0F ? 1.0F : Math.max(0, (1.5F - age) * 2);
 			long seed = now / 60;
-
 			RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-			ribbon(matrix, cam, s, half, 1.8 * power, 1.0F, 0.0F, 0.05F, 0.5F * alpha, 0, seed);
-			ribbon(matrix, cam, s, half, 0.7 * power, 1.0F, 0.1F, 0.1F, alpha, 0, seed);
 
-			RenderSystem.defaultBlendFunc();
-			ribbon(matrix, cam, s, half, 0.28 * power, 0.0F, 0.0F, 0.0F, alpha, alpha, seed);
+			if (age < 0.2F) {
+				// белая точка
+				double size = 0.1 + age;
+				ribbon(m, cam, s, size, size, 1, 1, 1, 1, 0, 0);
+			} else if (age < 1.0F) {
+				// тонкая острая линия
+				double half = 0.3 + 13.7 * Math.min(1.0, (age - 0.2) / 0.25);
+				ribbon(m, cam, s, half, 0.14, 1, 1, 1, 0.5F, 0, 0);
+				ribbon(m, cam, s, half, 0.045, 1, 1, 1, 1, 1, 0);
+			} else {
+				// красно-чёрное свечение
+				float a = age - 1.0F;
+				double power = Math.max(0.1, 1.6 - a);
+				float alpha = a < 0.8F ? 1.0F : Math.max(0, (1.3F - a) * 2);
+				ribbon(m, cam, s, 14, 1.8 * power, 1.0F, 0.0F, 0.05F, 0.5F * alpha, 0, seed);
+				ribbon(m, cam, s, 14, 0.7 * power, 1.0F, 0.1F, 0.1F, alpha, 0, seed);
+				RenderSystem.defaultBlendFunc();
+				ribbon(m, cam, s, 14, 0.28 * power, 0, 0, 0, alpha, alpha, seed);
+			}
 		}
 
 		RenderSystem.depthMask(true);
@@ -102,7 +113,7 @@ public class ExampleModClient implements ClientModInitializer {
 		double t = -1 + 2.0 * i / parts;
 		Vec3 p = slash.center().add(slash.line().scale(t * half)).subtract(cam);
 		Vec3 side = slash.line().cross(p).normalize();
-		double noise = Math.sin(i * 12.9898 + seed * 78.233);
+		double noise = seed == 0 ? 0 : Math.sin(i * 12.9898 + seed * 78.233);
 		p = p.add(side.scale(noise * 0.07));
 		return new Vec3[] { p, side.scale(width * (1 - t * t) * (1 + noise * 0.25)) };
 	}
