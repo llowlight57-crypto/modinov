@@ -4,11 +4,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -23,17 +25,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
 
 public class CursedFingerItem extends Item {
-	private static final double LENGTH = 12; // половина длины разреза
-	private static final double DEPTH = 40; // дальность
-	private static final double HALF_WIDTH = 1; // 1 = щель в 3 блока
-
-	private static final DustParticleOptions RED =
-			new DustParticleOptions(new Vector3f(1.0F, 0.0F, 0.05F), 1.3F);
-	private static final DustParticleOptions BLACK =
-			new DustParticleOptions(new Vector3f(0.0F, 0.0F, 0.0F), 1.8F);
+	private static final double LENGTH = 12;
+	private static final double DEPTH = 40;
+	private static final double HALF_WIDTH = 1;
+	private static final int DELAY = 20; // тиков до удара, 20 = 1 секунда
 
 	private static class Cut {
 		Vec3 eye;
@@ -53,7 +50,7 @@ public class CursedFingerItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
 
-		if (level instanceof ServerLevel) {
+		if (level instanceof ServerLevel server) {
 			Cut cut = new Cut();
 			cut.eye = player.getEyePosition();
 			cut.look = player.getLookAngle();
@@ -64,17 +61,17 @@ public class CursedFingerItem extends Item {
 			boolean cross = player.isShiftKeyDown();
 			cut.lines = cross ? new Vec3[] { first, right.subtract(up).normalize() } : new Vec3[] { first };
 			cuts.put(player.getUUID(), cut);
-			var data = net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create();
-data.writeDouble(cut.eye.x).writeDouble(cut.eye.y).writeDouble(cut.eye.z);
-data.writeDouble(cut.look.x).writeDouble(cut.look.y).writeDouble(cut.look.z);
-data.writeInt(cut.lines.length);
-for (Vec3 l : cut.lines) {
-	data.writeDouble(l.x).writeDouble(l.y).writeDouble(l.z);
-}
-for (var p : ((ServerLevel) level).players()) {
-	net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, ExampleMod.id("slash"),
-			net.fabricmc.fabric.api.networking.v1.PacketByteBufs.copy(data));
-}
+
+			var data = PacketByteBufs.create();
+			data.writeDouble(cut.eye.x).writeDouble(cut.eye.y).writeDouble(cut.eye.z);
+			data.writeDouble(cut.look.x).writeDouble(cut.look.y).writeDouble(cut.look.z);
+			data.writeInt(cut.lines.length);
+			for (Vec3 l : cut.lines) {
+				data.writeDouble(l.x).writeDouble(l.y).writeDouble(l.z);
+			}
+			for (ServerPlayer p : server.players()) {
+				ServerPlayNetworking.send(p, ExampleMod.id("slash"), PacketByteBufs.copy(data));
+			}
 
 			player.getCooldowns().addCooldown(this, cross ? 160 : 40);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -94,28 +91,19 @@ for (var p : ((ServerLevel) level).players()) {
 			return;
 		}
 		int t = cut.tick++;
-
-		for (Vec3 line : cut.lines) {
-			if (t < 10) {
-				if (t % 2 == 0) {
-					draw(server, cut, line, 7.0 * (t + 2) / 10, 0.15);
-				}
-				continue;
-			}
-			if (t == 10) {
-				draw(server, cut, line, 9, 0.6);
-				hurt(server, player, cut, line);
-				for (double s = -6; s <= 6; s += 3) {
-					Vec3 p = cut.eye.add(cut.look.scale(8)).add(line.scale(s));
-				}
-			}
-			if (t < 20) {
-				double step = (DEPTH - 3) / 10;
-				slice(server, cut, line, 3 + (t - 10) * step, 3 + (t - 9) * step);
-			}
+		if (t < DELAY) {
+			return;
 		}
 
-		if (t == 10) {
+		double step = (DEPTH - 3) / 10;
+		for (Vec3 line : cut.lines) {
+			if (t == DELAY) {
+				hurt(server, player, cut, line);
+			}
+			slice(server, cut, line, 3 + (t - DELAY) * step, 3 + (t - DELAY + 1) * step);
+		}
+
+		if (t == DELAY) {
 			Vec3 p = cut.eye.add(cut.look.scale(8));
 			server.sendParticles(ParticleTypes.FLASH, p.x, p.y, p.z, 1, 0, 0, 0, 0);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -123,26 +111,9 @@ for (var p : ((ServerLevel) level).players()) {
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.8F, 0.5F);
 		}
-		if (t >= 20) {
+		if (t >= DELAY + 9) {
 			cuts.remove(player.getUUID());
 		}
-	}
-
-	private void draw(ServerLevel level, Cut cut, Vec3 line, double half, double width) {
-		Vec3 center = cut.eye.add(cut.look.scale(8));
-		Vec3 side = cut.look.cross(line).normalize();
-		for (double s = -half; s <= half; s += 0.2) {
-			double taper = width * (1 - (s / half) * (s / half));
-			double jag = (level.random.nextDouble() - 0.5) * 0.08;
-			Vec3 p = center.add(line.scale(s));
-			dot(level, BLACK, p.add(side.scale(jag)));
-			dot(level, RED, p.add(side.scale(taper + jag)));
-			dot(level, RED, p.add(side.scale(-taper + jag)));
-		}
-	}
-
-	private void dot(ServerLevel level, DustParticleOptions dust, Vec3 p) {
-		level.sendParticles(dust, p.x, p.y, p.z, 1, 0, 0, 0, 0);
 	}
 
 	private void slice(ServerLevel level, Cut cut, Vec3 line, double from, double to) {
@@ -157,12 +128,10 @@ for (var p : ((ServerLevel) level).players()) {
 						continue;
 					}
 					level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
-					cut.removed++;
-					if (cut.removed % 25 == 0) {
+					if (++cut.removed % 25 == 0) {
 						level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
 								p.x, p.y, p.z, 12, 0.3, 0.3, 0.3, 0.2);
 						level.sendParticles(ParticleTypes.LARGE_SMOKE, p.x, p.y, p.z, 2, 0.3, 0.3, 0.3, 0.02);
-						dot(level, RED, p);
 					}
 				}
 			}
@@ -178,8 +147,6 @@ for (var p : ((ServerLevel) level).players()) {
 			if (d > 0 && d <= DEPTH && Math.abs(rel.dot(line)) <= LENGTH
 					&& Math.abs(rel.dot(side)) <= 1.5 + e.getBbWidth() / 2) {
 				e.hurt(player.damageSources().playerAttack(player), 40.0F);
-				level.sendParticles(ParticleTypes.DAMAGE_INDICATOR,
-						e.getX(), e.getY() + e.getBbHeight() / 2, e.getZ(), 10, 0.3, 0.3, 0.3, 0.1);
 			}
 		}
 	}
