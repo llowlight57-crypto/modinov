@@ -26,7 +26,7 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 public class ExampleModClient implements ClientModInitializer {
-	private record Slash(Vec3[] points, long start) {
+	private record Slash(Vec3[] points, long start, boolean centerOut) {
 	}
 
 	private static final List<Slash> SLASHES = new ArrayList<>();
@@ -63,6 +63,7 @@ public class ExampleModClient implements ClientModInitializer {
 
 		ClientPlayNetworking.registerGlobalReceiver(ExampleMod.id("slash"), (client, handler, buf, sender) -> {
 			int strokes = buf.readInt();
+			boolean centerOut = buf.readBoolean();
 			List<Slash> added = new ArrayList<>();
 			for (int i = 0; i < strokes; i++) {
 				int n = buf.readInt();
@@ -70,7 +71,7 @@ public class ExampleModClient implements ClientModInitializer {
 				for (int j = 0; j < n; j++) {
 					points.add(new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()));
 				}
-				added.add(new Slash(resample(points), System.currentTimeMillis()));
+				added.add(new Slash(resample(points), System.currentTimeMillis(), centerOut));
 			}
 			client.execute(() -> SLASHES.addAll(added));
 		});
@@ -131,11 +132,11 @@ public class ExampleModClient implements ClientModInitializer {
 			RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
 
 			if (age < 0.2F) {
-				ribbon(m, cam, s.points(), 0.04, 0.1 + age, 1, 1, 1, 1, 0, 0);
+				animatedRibbon(m, cam, s, 0.04, 0.1 + age, 1, 1, 1, 1, 0, 0);
 			} else if (age < 1.0F) {
 				double portion = Math.min(1.0, 0.04 + (age - 0.2) / 0.25);
-				ribbon(m, cam, s.points(), portion, 0.14, 1, 1, 1, 0.5F, 0, 0);
-				ribbon(m, cam, s.points(), portion, 0.045, 1, 1, 1, 1, 1, 0);
+				animatedRibbon(m, cam, s, portion, 0.14, 1, 1, 1, 0.5F, 0, 0);
+				animatedRibbon(m, cam, s, portion, 0.045, 1, 1, 1, 1, 1, 0);
 			} else {
 				float a = age - 1.0F;
 				double power = Math.max(0.1, 1.6 - a);
@@ -152,6 +153,34 @@ public class ExampleModClient implements ClientModInitializer {
 		RenderSystem.enableCull();
 		RenderSystem.defaultBlendFunc();
 		RenderSystem.disableBlend();
+	}
+
+	private static void animatedRibbon(Matrix4f m, Vec3 cam, Slash slash, double portion, double width,
+			float r, float g, float b, float alpha, float edgeAlpha, long seed) {
+		if (!slash.centerOut()) {
+			ribbon(m, cam, slash.points(), portion, width, r, g, b, alpha, edgeAlpha, seed);
+			return;
+		}
+		Vec3[] points = slash.points();
+		int n = points.length;
+		int mid = n / 2;
+		int half = Math.max(1, (int) Math.ceil((n - 1) * Math.min(1, portion) / 2));
+		int first = Math.max(0, mid - half);
+		int last = Math.min(n - 1, mid + half);
+		Tesselator tess = Tesselator.getInstance();
+		BufferBuilder buf = tess.getBuilder();
+		buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+		for (int i = first; i < last; i++) {
+			Vec3[] a = point(cam, points, i, n, width, seed);
+			Vec3[] c = point(cam, points, i + 1, n, width, seed);
+			for (int sign = -1; sign <= 1; sign += 2) {
+				vertex(buf, m, a[0], r, g, b, alpha);
+				vertex(buf, m, a[0].add(a[1].scale(sign)), r, g, b, edgeAlpha);
+				vertex(buf, m, c[0].add(c[1].scale(sign)), r, g, b, edgeAlpha);
+				vertex(buf, m, c[0], r, g, b, alpha);
+			}
+		}
+		tess.end();
 	}
 
 	private static void ribbon(Matrix4f m, Vec3 cam, Vec3[] points, double portion, double width,
