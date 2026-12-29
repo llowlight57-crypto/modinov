@@ -1,6 +1,8 @@
 package com.example;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,15 +29,12 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class CursedFingerItem extends Item {
-	private static final double LENGTH = 12;
 	private static final double DEPTH = 40;
-	private static final double HALF_WIDTH = 1;
-	private static final int DELAY = 20; // тиков до удара, 20 = 1 секунда
+	private static final int DELAY = 20;
 
 	private static class Cut {
 		Vec3 eye;
-		Vec3 look;
-		Vec3[] lines;
+		List<Vec3[]> rays = new ArrayList<>(); // {направление, ширина}
 		int tick;
 		int removed;
 	}
@@ -44,41 +43,84 @@ public class CursedFingerItem extends Item {
 
 	public CursedFingerItem(Properties properties) {
 		super(properties);
+
+		ServerPlayNetworking.registerGlobalReceiver(ExampleMod.id("draw"), (server, player, handler, buf, sender) -> {
+			int n = Math.min(buf.readInt(), 150);
+			List<Vec3> dirs = new ArrayList<>();
+			for (int i = 0; i < n; i++) {
+				dirs.add(new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()).normalize());
+			}
+			server.execute(() -> {
+				if (dirs.size() < 2 || !player.getMainHandItem().is(this)
+						|| player.getCooldowns().isOnCooldown(this)) {
+					return;
+				}
+				Vec3 eye = player.getEyePosition();
+				List<Vec3> points = new ArrayList<>();
+				for (Vec3 d : dirs) {
+					points.add(eye.add(d.scale(8)));
+				}
+				start(player, List.of(points), 100);
+			});
+		});
 	}
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
 
-		if (level instanceof ServerLevel server) {
-			Cut cut = new Cut();
-			cut.eye = player.getEyePosition();
-			cut.look = player.getLookAngle();
-			Vec3 right = cut.look.cross(new Vec3(0, 1, 0));
+		if (player instanceof ServerPlayer serverPlayer) {
+			Vec3 look = player.getLookAngle();
+			Vec3 right = look.cross(new Vec3(0, 1, 0));
 			right = right.lengthSqr() < 0.001 ? new Vec3(1, 0, 0) : right.normalize();
-			Vec3 up = right.cross(cut.look);
-			Vec3 first = right.add(up).normalize();
+			Vec3 up = right.cross(look);
+			Vec3 center = player.getEyePosition().add(look.scale(8));
+			Vec3 a = right.add(up).normalize().scale(7);
+			Vec3 b = right.subtract(up).normalize().scale(7);
 			boolean cross = player.isShiftKeyDown();
-			cut.lines = cross ? new Vec3[] { first, right.subtract(up).normalize() } : new Vec3[] { first };
-			cuts.put(player.getUUID(), cut);
 
-			var data = PacketByteBufs.create();
-			data.writeDouble(cut.eye.x).writeDouble(cut.eye.y).writeDouble(cut.eye.z);
-			data.writeDouble(cut.look.x).writeDouble(cut.look.y).writeDouble(cut.look.z);
-			data.writeInt(cut.lines.length);
-			for (Vec3 l : cut.lines) {
-				data.writeDouble(l.x).writeDouble(l.y).writeDouble(l.z);
+			List<List<Vec3>> strokes = new ArrayList<>();
+			strokes.add(List.of(center.subtract(a), center, center.add(a)));
+			if (cross) {
+				strokes.add(List.of(center.subtract(b), center, center.add(b)));
 			}
-			for (ServerPlayer p : server.players()) {
-				ServerPlayNetworking.send(p, ExampleMod.id("slash"), PacketByteBufs.copy(data));
-			}
-
-			player.getCooldowns().addCooldown(this, cross ? 160 : 40);
-			level.playSound(null, player.getX(), player.getY(), player.getZ(),
-					SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.5F, 0.5F);
+			start(serverPlayer, strokes, cross ? 160 : 40);
 		}
 
 		return InteractionResultHolder.consume(stack);
+	}
+
+	private void start(ServerPlayer player, List<List<Vec3>> strokes, int cooldown) {
+		ServerLevel level = player.serverLevel();
+		Cut cut = new Cut();
+		cut.eye = player.getEyePosition();
+
+		var data = PacketByteBufs.create();
+		data.writeInt(strokes.size());
+		for (List<Vec3> points : strokes) {
+			data.writeInt(points.size());
+			for (Vec3 p : points) {
+				data.writeDouble(p.x).writeDouble(p.y).writeDouble(p.z);
+			}
+			for (int i = 1; i < points.size(); i++) {
+				Vec3 from = points.get(i - 1);
+				Vec3 to = points.get(i);
+				int steps = (int) Math.ceil(from.distanceTo(to) / 0.12);
+				for (int k = 0; k <= steps && cut.rays.size() < 600; k++) {
+					Vec3 dir = from.lerp(to, (double) k / Math.max(1, steps)).subtract(cut.eye).normalize();
+					Vec3 side = dir.cross(to.subtract(from)).normalize();
+					cut.rays.add(new Vec3[] { dir, side });
+				}
+			}
+		}
+		for (ServerPlayer p : level.players()) {
+			ServerPlayNetworking.send(p, ExampleMod.id("slash"), PacketByteBufs.copy(data));
+		}
+
+		cuts.put(player.getUUID(), cut);
+		player.getCooldowns().addCooldown(this, cooldown);
+		level.playSound(null, player.getX(), player.getY(), player.getZ(),
+				SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.5F, 0.5F);
 	}
 
 	@Override
@@ -94,34 +136,26 @@ public class CursedFingerItem extends Item {
 		if (t < DELAY) {
 			return;
 		}
-
-		double step = (DEPTH - 3) / 10;
-		for (Vec3 line : cut.lines) {
-			if (t == DELAY) {
-				hurt(server, player, cut, line);
-			}
-			slice(server, cut, line, 3 + (t - DELAY) * step, 3 + (t - DELAY + 1) * step);
-		}
-
 		if (t == DELAY) {
-			Vec3 p = cut.eye.add(cut.look.scale(8));
-			server.sendParticles(ParticleTypes.FLASH, p.x, p.y, p.z, 1, 0, 0, 0, 0);
+			hurt(server, player, cut);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.0F, 1.6F);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.8F, 0.5F);
 		}
+
+		double step = (DEPTH - 3) / 10;
+		slice(server, cut, 3 + (t - DELAY) * step, 3 + (t - DELAY + 1) * step);
 		if (t >= DELAY + 9) {
 			cuts.remove(player.getUUID());
 		}
 	}
 
-	private void slice(ServerLevel level, Cut cut, Vec3 line, double from, double to) {
-		Vec3 side = cut.look.cross(line).normalize();
+	private void slice(ServerLevel level, Cut cut, double from, double to) {
 		for (double d = from; d < to; d += 0.5) {
-			for (double s = -LENGTH; s <= LENGTH; s += 0.5) {
-				for (double w = -HALF_WIDTH; w <= HALF_WIDTH; w += 0.5) {
-					Vec3 p = cut.eye.add(cut.look.scale(d)).add(line.scale(s)).add(side.scale(w));
+			for (Vec3[] ray : cut.rays) {
+				for (double w = -1; w <= 1; w += 0.5) {
+					Vec3 p = cut.eye.add(ray[0].scale(d)).add(ray[1].scale(w));
 					BlockPos pos = BlockPos.containing(p);
 					BlockState state = level.getBlockState(pos);
 					if (state.isAir() || state.hasBlockEntity() || state.getDestroySpeed(level, pos) < 0) {
@@ -138,14 +172,15 @@ public class CursedFingerItem extends Item {
 		}
 	}
 
-	private void hurt(ServerLevel level, Player player, Cut cut, Vec3 line) {
-		Vec3 side = cut.look.cross(line).normalize();
-		AABB area = new AABB(cut.eye, cut.eye).inflate(DEPTH + LENGTH);
+	private void hurt(ServerLevel level, Player player, Cut cut) {
+		AABB area = new AABB(cut.eye, cut.eye).inflate(DEPTH);
 		for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, v -> v != player)) {
 			Vec3 rel = e.getBoundingBox().getCenter().subtract(cut.eye);
-			double d = rel.dot(cut.look);
-			if (d > 0 && d <= DEPTH && Math.abs(rel.dot(line)) <= LENGTH
-					&& Math.abs(rel.dot(side)) <= 1.5 + e.getBbWidth() / 2) {
+			boolean hit = cut.rays.stream().anyMatch(ray -> {
+				double d = rel.dot(ray[0]);
+				return d > 0 && d <= DEPTH && rel.subtract(ray[0].scale(d)).length() <= 1.5 + e.getBbWidth() / 2;
+			});
+			if (hit) {
 				e.hurt(player.damageSources().playerAttack(player), 40.0F);
 			}
 		}
