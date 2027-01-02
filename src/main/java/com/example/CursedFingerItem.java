@@ -29,7 +29,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class CursedFingerItem extends Item {
-	private static final double DEPTH = 40;
+	private static final double DEPTH = 60;
 	private static final int DELAY = 20;
 
 	private static class Cut {
