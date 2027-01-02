@@ -132,7 +132,7 @@ public class ExampleModClient implements ClientModInitializer {
 				continue;
 			}
 			float age = (now - s.start()) / 1000.0F;
-			long seed = now / 60;
+			long seed = 0; // без вибрации
 			RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
 
 			if (age < 0.2F) {
@@ -161,7 +161,7 @@ public class ExampleModClient implements ClientModInitializer {
 
 	private static void straight(Matrix4f m, Vec3 cam, Slash s, long now) {
 		float age = (now - s.start()) / 1000.0F;
-		long seed = now / 60;
+		long seed = 0; // без вибрации
 		Vec3 c = s.points()[0].lerp(s.points()[63], 0.5);
 		Vec3 dir = s.points()[63].subtract(s.points()[0]).normalize();
 		RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
